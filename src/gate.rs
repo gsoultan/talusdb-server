@@ -23,11 +23,14 @@ impl Gate {
     }
 
     fn add(&self, n: usize) -> bool {
-        self.used
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |u| {
-                u.checked_add(n).filter(|t| *t <= self.max)
-            })
-            .is_ok()
+        let mut used = self.used.load(Ordering::Acquire);
+        while let Some(total) = used.checked_add(n).filter(|t| *t <= self.max) {
+            match self.used.compare_exchange_weak(used, total, Ordering::AcqRel, Ordering::Acquire) {
+                Ok(_) => return true,
+                Err(now) => used = now,
+            }
+        }
+        false
     }
 
     /// Units taken now.
