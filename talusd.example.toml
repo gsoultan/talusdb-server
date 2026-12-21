@@ -1,0 +1,65 @@
+# talusd configuration. Check a file with: talusd check --config FILE
+
+data_dir = "/var/lib/talusd"
+
+[http]
+# A public address needs tls_cert and tls_key, or allow_plaintext = true
+# when a TLS proxy or a private tunnel is in front.
+listen = "127.0.0.1:8443"
+# tls_cert = "/etc/talusd/cert.pem"
+# tls_key = "/etc/talusd/key.pem"
+
+# Receives data from TalusDB nodes and hubs. Leave out to turn it off.
+# Sync is not encrypted yet: use a private network or a tunnel (WireGuard),
+# and then set allow_plaintext = true to listen on its address.
+[sync]
+listen = "127.0.0.1:7070"
+
+[storage]
+# In-memory buffer size. A tenant can use up to three per shard, and has one
+# shard per CPU (at most 8) unless `shards` says otherwise.
+buffer_mib = 32
+
+[[tenant]]
+name = "acme"
+retention = "30d"
+# max_disk_bytes = 500_000_000_000
+
+# Make each key with `talusd key`. This file holds only the hash.
+
+# A log shipper.
+[[key]]
+name = "shippers"
+hash = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+tenant = "acme"
+scopes = ["write"]
+
+# People and dashboards.
+[[key]]
+name = "on-call"
+hash = "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+tenant = "acme"
+scopes = ["read"]
+
+# One TalusDB node. The key works only for this node id.
+[[key]]
+name = "web-7"
+hash = "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+tenant = "acme"
+scopes = ["sync"]
+node = "web-7"
+
+# A site hub that passes on many nodes. Its rows already carry node names.
+[[key]]
+name = "site-a"
+hash = "sha256:4444444444444444444444444444444444444444444444444444444444444444"
+tenant = "acme"
+scopes = ["sync"]
+node = "site-a"
+relay = true
+
+# Monitoring: /metrics covers every tenant.
+[[key]]
+name = "prometheus"
+hash = "sha256:5555555555555555555555555555555555555555555555555555555555555555"
+scopes = ["metrics"]
