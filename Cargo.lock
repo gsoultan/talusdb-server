@@ -844,7 +844,7 @@ dependencies = [
 [[package]]
 name = "talus"
 version = "0.1.0"
-source = "git+https://github.com/gsoultan/talusdb?rev=4db6e8f23ac35218b182fb20c5ee2699c20610cb#4db6e8f23ac35218b182fb20c5ee2699c20610cb"
+source = "git+https://github.com/gsoultan/talusdb?tag=v0.1.0#3207d570f1ae2cd0ff9c4e8e75987bca3cad654d"
 dependencies = [
  "looma",
  "memchr",
@@ -857,12 +857,12 @@ dependencies = [
 [[package]]
 name = "talus-env"
 version = "0.1.0"
-source = "git+https://github.com/gsoultan/talusdb?rev=4db6e8f23ac35218b182fb20c5ee2699c20610cb#4db6e8f23ac35218b182fb20c5ee2699c20610cb"
+source = "git+https://github.com/gsoultan/talusdb?tag=v0.1.0#3207d570f1ae2cd0ff9c4e8e75987bca3cad654d"
 
 [[package]]
 name = "talus-format"
 version = "0.1.0"
-source = "git+https://github.com/gsoultan/talusdb?rev=4db6e8f23ac35218b182fb20c5ee2699c20610cb#4db6e8f23ac35218b182fb20c5ee2699c20610cb"
+source = "git+https://github.com/gsoultan/talusdb?tag=v0.1.0#3207d570f1ae2cd0ff9c4e8e75987bca3cad654d"
 dependencies = [
  "crc32c",
  "lz4",
@@ -873,7 +873,7 @@ dependencies = [
 [[package]]
 name = "talus-hub"
 version = "0.1.0"
-source = "git+https://github.com/gsoultan/talusdb?rev=4db6e8f23ac35218b182fb20c5ee2699c20610cb#4db6e8f23ac35218b182fb20c5ee2699c20610cb"
+source = "git+https://github.com/gsoultan/talusdb?tag=v0.1.0#3207d570f1ae2cd0ff9c4e8e75987bca3cad654d"
 dependencies = [
  "talus",
  "talus-env",
@@ -884,7 +884,7 @@ dependencies = [
 [[package]]
 name = "talus-ship"
 version = "0.1.0"
-source = "git+https://github.com/gsoultan/talusdb?rev=4db6e8f23ac35218b182fb20c5ee2699c20610cb#4db6e8f23ac35218b182fb20c5ee2699c20610cb"
+source = "git+https://github.com/gsoultan/talusdb?tag=v0.1.0#3207d570f1ae2cd0ff9c4e8e75987bca3cad654d"
 dependencies = [
  "crc32c",
  "lz4",
@@ -894,7 +894,7 @@ dependencies = [
 [[package]]
 name = "talus-wal"
 version = "0.1.0"
-source = "git+https://github.com/gsoultan/talusdb?rev=4db6e8f23ac35218b182fb20c5ee2699c20610cb#4db6e8f23ac35218b182fb20c5ee2699c20610cb"
+source = "git+https://github.com/gsoultan/talusdb?tag=v0.1.0#3207d570f1ae2cd0ff9c4e8e75987bca3cad654d"
 dependencies = [
  "crc32c",
  "talus-env",
