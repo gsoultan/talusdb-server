@@ -1,0 +1,57 @@
+[package]
+name = "talusd"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "The TalusDB server: collects logs over the network and answers queries."
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/gsoultan/talusdb-server"
+publish = false
+
+[dependencies]
+# The engine, its hub (sync receiver) and the sync wire protocol. Pinned to
+# one commit so that a build never changes on its own.
+talus = { git = "https://github.com/gsoultan/talusdb", rev = "4db6e8f23ac35218b182fb20c5ee2699c20610cb" }
+talus-hub = { git = "https://github.com/gsoultan/talusdb", rev = "4db6e8f23ac35218b182fb20c5ee2699c20610cb" }
+
+# Runtime and HTTP.
+kinetio = { version = "0.3", default-features = false, features = ["hyper", "tokio-io"] }
+hyper = { version = "1", default-features = false, features = ["http1", "server"] }
+hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
+http-body-util = "0.1"
+# Only its I/O traits; no Tokio runtime is started.
+tokio = { version = "1", default-features = false }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
+
+form_urlencoded = "1"
+flate2 = "1"
+zstd = { version = "0.13", default-features = false }
+getrandom = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+time = { version = "0.3", default-features = false, features = ["std", "formatting", "parsing"] }
+toml = "0.9"
+
+[dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+# Same no-panic policy as the engine.
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+unreachable = "deny"
+todo = "deny"
+unimplemented = "deny"
+exit = "deny"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+debug = 1
