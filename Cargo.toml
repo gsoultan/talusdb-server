@@ -10,9 +10,9 @@ publish = false
 
 [dependencies]
 # The engine, its hub (sync receiver) and the sync wire protocol. Pinned to
-# one commit so that a build never changes on its own.
-talus = { git = "https://github.com/gsoultan/talusdb", rev = "4db6e8f23ac35218b182fb20c5ee2699c20610cb" }
-talus-hub = { git = "https://github.com/gsoultan/talusdb", rev = "4db6e8f23ac35218b182fb20c5ee2699c20610cb" }
+# a release; Cargo.lock holds its exact commit.
+talus = { git = "https://github.com/gsoultan/talusdb", tag = "v0.1.0" }
+talus-hub = { git = "https://github.com/gsoultan/talusdb", tag = "v0.1.0" }
 
 # Runtime and HTTP.
 kinetio = { version = "0.3", default-features = false, features = ["hyper", "tokio-io"] }
