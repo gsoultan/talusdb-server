@@ -3,13 +3,14 @@
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use talus::ship::proto::{self, ErrorCode, Message};
+use talus::ship::{Shipper, TcpShipper};
 use talus::sync::SyncConfig;
 use talus::{Lsn, Talus, WriteBatch};
 use talusd::config::{Config, new_key};
@@ -69,6 +70,18 @@ impl Setup {
 
     fn start(&self) -> Server {
         Server::start(&Config::parse(&self.text).unwrap()).unwrap()
+    }
+
+    /// Turns TLS on for `section` with a new certificate for `host`.
+    /// Returns the certificate's file.
+    fn tls(&mut self, section: &str, host: &str) -> PathBuf {
+        let made = rcgen::generate_simple_self_signed(vec![host.into()]).unwrap();
+        let (c, k) = (self.dir.0.join("cert.pem"), self.dir.0.join("key.pem"));
+        std::fs::write(&c, made.cert.pem()).unwrap();
+        std::fs::write(&k, made.signing_key.serialize_pem()).unwrap();
+        let on = format!("[{section}]\ntls_cert = {c:?}\ntls_key = {k:?}\n");
+        self.text = self.text.replacen(&format!("[{section}]\n"), &on, 1);
+        c
     }
 
     fn key(&self, name: &str) -> &str {
@@ -290,8 +303,11 @@ fn write_rows(db: &Talus, from: u64, n: u64) {
     db.write(&b).unwrap();
 }
 
-fn enable(dir: &std::path::Path, addr: SocketAddr, key: &str, node: &str) {
-    let mut c = SyncConfig::new(format!("tcp://{addr}"), key);
+/// `ca` is the server's certificate if it uses TLS.
+fn enable(dir: &Path, addr: SocketAddr, ca: Option<&Path>, key: &str, node: &str) {
+    let scheme = if ca.is_some() { "tls" } else { "tcp" };
+    let mut c = SyncConfig::new(format!("{scheme}://{addr}"), key);
+    c.ca = ca.map(Path::to_owned);
     c.node = Some(node.into());
     c.poll = Duration::from_millis(20);
     talus::sync::enable(dir, &c).unwrap();
@@ -299,21 +315,34 @@ fn enable(dir: &std::path::Path, addr: SocketAddr, key: &str, node: &str) {
 
 #[test]
 fn nodes_and_site_hubs_sync_and_resume_after_a_server_restart() {
+    sync_and_resume(false);
+}
+
+#[test]
+fn the_same_over_tls() {
+    sync_and_resume(true);
+}
+
+fn sync_and_resume(tls: bool) {
     let mut t = Setup::new("");
+    let cert = tls.then(|| t.tls("sync", "127.0.0.1"));
+    let ca = cert.as_deref();
     let s = t.start();
     // Keep the port, so that nodes find the restarted server.
     let addr = s.sync_addr().unwrap();
-    t.text = t.text.replacen("[sync]\nlisten = '127.0.0.1:0'", &format!("[sync]\nlisten = '{addr}'"), 1);
+    t.text =
+        t.text.replacen("listen = '127.0.0.1:0'\n[storage]", &format!("listen = '{addr}'\n[storage]"), 1);
+    assert!(t.text.contains(&addr.to_string()));
 
     let node_dir = t.dir.0.join("node");
     std::fs::create_dir_all(&node_dir).unwrap();
-    enable(&node_dir, addr, t.key("web-1"), "web-1");
+    enable(&node_dir, addr, ca, t.key("web-1"), "web-1");
     let node = Talus::open(&node_dir).unwrap();
 
     // A site hub's database: rows in it already carry node names.
     let site_dir = t.dir.0.join("site");
     std::fs::create_dir_all(&site_dir).unwrap();
-    enable(&site_dir, addr, t.key("site"), "site");
+    enable(&site_dir, addr, ca, t.key("site"), "site");
     let site = Talus::open(&site_dir).unwrap();
     let mut b = WriteBatch::new();
     b.push(T0, b"device", 3, b"from the edge").unwrap();
@@ -409,6 +438,56 @@ fn a_sync_key_works_only_for_its_own_node() {
 }
 
 #[test]
+fn a_tls_sync_port_takes_nothing_else() {
+    let mut t = Setup::new("");
+    let ca = t.tls("sync", "127.0.0.1");
+    let s = t.start();
+    let a = s.sync_addr().unwrap();
+    let key = t.key("web-1");
+    // A valid key, but in plain text.
+    assert_eq!(talk(a, &[hello(key, "web-1")]), None);
+    assert_eq!(s.app().store.tenants[0].synced().count(), 0);
+    let connect = |key: &str, ca: Option<PathBuf>| {
+        TcpShipper::new(&format!("tls://{a}"), key).unwrap().with_ca(ca).hello("web-1", 1, 1)
+    };
+    // A node that does not trust the certificate.
+    assert!(connect(key, None).is_err());
+    assert_eq!(s.app().store.tenants[0].synced().count(), 0);
+    // Keys count inside TLS too.
+    let e = connect("tk_wrong", Some(ca.clone())).unwrap_err();
+    assert_eq!(e.kind(), std::io::ErrorKind::PermissionDenied, "{e}");
+    connect(key, Some(ca)).unwrap();
+    s.stop().unwrap();
+}
+
+#[test]
+fn a_client_that_trickles_bytes_without_a_key_is_cut_off() {
+    let mut t = Setup::new("");
+    for tls in [false, true] {
+        if tls {
+            t.tls("sync", "127.0.0.1");
+        }
+        let s = t.start();
+        // The start of a long introduction, or of a long TLS record.
+        let start: &[u8] = if tls { &[0x16, 3, 1, 0x10, 0] } else { &[0, 0x10, 0, 0] };
+        let mut c = TcpStream::connect(s.sync_addr().unwrap()).unwrap();
+        c.write_all(start).unwrap();
+        c.set_read_timeout(Some(Duration::from_millis(500))).unwrap();
+        let began = Instant::now();
+        loop {
+            assert!(began.elapsed() < Duration::from_secs(15), "still connected, tls={tls}");
+            let _ = c.write_all(&[1]);
+            match c.read(&mut [0; 64]) {
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                _ => break,
+            }
+        }
+        assert!(began.elapsed() > Duration::from_secs(8), "cut off early, tls={tls}");
+        s.stop().unwrap();
+    }
+}
+
+#[test]
 fn many_clients_at_once_lose_nothing() {
     let t = Setup::new("");
     let s = Arc::new(t.start());
@@ -463,17 +542,14 @@ fn a_client_that_stops_reading_does_not_block_others_or_shutdown() {
 
 #[test]
 fn https() {
-    use tokio_rustls::rustls::pki_types::ServerName;
+    use tokio_rustls::rustls::pki_types::pem::PemObject;
+    use tokio_rustls::rustls::pki_types::{CertificateDer, ServerName};
     use tokio_rustls::rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
-    let cert = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
     let mut t = Setup::new("");
-    let (c, k) = (t.dir.0.join("cert.pem"), t.dir.0.join("key.pem"));
-    std::fs::write(&c, cert.cert.pem()).unwrap();
-    std::fs::write(&k, cert.signing_key.serialize_pem()).unwrap();
-    t.text = t.text.replacen("[http]\n", &format!("[http]\ntls_cert = {c:?}\ntls_key = {k:?}\n"), 1);
+    let cert = t.tls("http", "localhost");
     let s = t.start();
     let mut roots = RootCertStore::empty();
-    roots.add(cert.cert.der().clone()).unwrap();
+    roots.add(CertificateDer::from_pem_file(cert).unwrap()).unwrap();
     let provider = Arc::new(tokio_rustls::rustls::crypto::aws_lc_rs::default_provider());
     let cfg = ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()

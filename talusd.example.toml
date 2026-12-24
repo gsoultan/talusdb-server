@@ -10,10 +10,12 @@ listen = "127.0.0.1:8443"
 # tls_key = "/etc/talusd/key.pem"
 
 # Receives data from TalusDB nodes and hubs. Leave out to turn it off.
-# Sync is not encrypted yet: use a private network or a tunnel (WireGuard),
-# and then set allow_plaintext = true to listen on its address.
+# A public address needs tls_cert and tls_key (the same files as above are
+# fine), or allow_plaintext = true inside a private tunnel (WireGuard).
 [sync]
 listen = "127.0.0.1:7070"
+# tls_cert = "/etc/talusd/cert.pem"
+# tls_key = "/etc/talusd/key.pem"
 
 [storage]
 # In-memory buffer size. A tenant can use up to three per shard, and has one
