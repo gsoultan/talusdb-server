@@ -108,7 +108,7 @@ Turn on `[sync]` and give each node its own key with the scope `sync` and its
 `node` name. On the node (`talus-hub` comes with TalusDB):
 
 ```sh
-TALUS_HUB_TOKEN=tk_... talus-hub enable /var/lib/myapp/logs --hub tcp://logs.internal:7070 --node web-7
+TALUS_HUB_TOKEN=tk_... talus-hub enable /var/lib/myapp/logs --hub tls://logs.example.com:7070 --node web-7
 ```
 
 Rows get a `node` field with that name. For a site hub that passes on other
@@ -116,8 +116,20 @@ nodes' rows, set `relay = true` on its key; the server then keeps the names
 the hub added. `GET /api/v1/nodes` lists who has synced and how often each
 lost data before sending it.
 
-**Sync is not encrypted yet.** Keep port 7070 inside a private network or a
-tunnel such as WireGuard.
+Sync is encrypted with TLS 1.3 once `[sync]` has `tls_cert` and `tls_key`,
+which may be the same files as for `[http]`. A node checks the certificate
+before it sends its key. If the certificate is your own rather than from a
+public authority, add `--ca cert.pem` on the node;
+[TalusDB's sync guide](https://github.com/gsoultan/talusdb/blob/main/docs/SYNC.md#encryption)
+shows how to make one. Without TLS the server listens only on its own machine,
+unless you set `allow_plaintext = true` for a tunnel such as WireGuard.
+
+**If your nodes sync over `tcp://` today:** add the certificate and restart
+the server, then run `talus-hub enable` with the `tls://` address on each node
+and restart its application. Nodes built with TalusDB 0.1.0 need the newer
+version first. They keep their data while they cannot connect (1 GiB unless
+changed). Make new sync keys too, because the old ones crossed the network in
+plain text.
 
 If you change a key's `relay` setting, or move a node to another tenant, the
 server treats the node as new and it sends again what is still in its log.
@@ -144,7 +156,6 @@ server treats the node as new and it sends again what is still in its log.
 
 - OpenTelemetry (OTLP), Loki and Elasticsearch intake; the Loki read API for
   Grafana; live tail.
-- TLS for sync, which needs a change in TalusDB.
 - Changing keys or tenants without a restart.
 - Stopping the engine early: a query that finds nothing keeps its slot after
   its time limit until the engine finishes the scan.

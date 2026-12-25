@@ -5,9 +5,13 @@
 //! a connection, which tenant it belongs to and whether the key may use the
 //! node id it claims. A connection introduces itself once: a second
 //! introduction, which could name another node, ends it.
+//!
+//! With a certificate configured, every connection must use TLS, and a key
+//! is read only from inside it.
 
+use std::cell::Cell;
 use std::collections::HashMap;
-use std::io::{self, BufReader, BufWriter, Cursor, Read};
+use std::io::{self, BufReader, BufWriter, Cursor, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -15,11 +19,12 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use talus::ship::proto::{self, ErrorCode, Message};
+use talus::ship::tls::{self, ServerConfig};
 
 use crate::config::Scope;
 use crate::http::{Access, App};
 
-/// A new connection must introduce itself within this time.
+/// A new connection must set up TLS and introduce itself within this time.
 const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
 /// A silent node is disconnected after this time; it reconnects when it has
 /// something to send.
@@ -46,8 +51,8 @@ pub struct SyncServer {
 }
 
 impl SyncServer {
-    /// Starts accepting on `listener`.
-    pub fn start(app: Arc<App>, listener: TcpListener) -> io::Result<Self> {
+    /// Starts accepting on `listener`, only over TLS if `tls` is given.
+    pub fn start(app: Arc<App>, listener: TcpListener, tls: Option<Arc<ServerConfig>>) -> io::Result<Self> {
         let addr = listener.local_addr()?;
         let stop: Arc<AtomicBool> = Arc::default();
         let streams = Streams::default();
@@ -55,7 +60,7 @@ impl SyncServer {
             let (app, stop, streams) = (Arc::clone(&app), Arc::clone(&stop), Arc::clone(&streams));
             std::thread::Builder::new()
                 .name("talusd-sync".into())
-                .spawn(move || accept(&app, &listener, &stop, &streams))?
+                .spawn(move || accept(&app, &listener, tls.as_ref(), &stop, &streams))?
         };
         Ok(Self { addr, app, stop, streams, thread })
     }
@@ -90,7 +95,13 @@ impl SyncServer {
     }
 }
 
-fn accept(app: &Arc<App>, listener: &TcpListener, stop: &AtomicBool, streams: &Streams) {
+fn accept(
+    app: &Arc<App>,
+    listener: &TcpListener,
+    tls: Option<&Arc<ServerConfig>>,
+    stop: &AtomicBool,
+    streams: &Streams,
+) {
     let mut id = 0;
     loop {
         let conn = listener.accept();
@@ -112,10 +123,10 @@ fn accept(app: &Arc<App>, listener: &TcpListener, stop: &AtomicBool, streams: &S
         id += 1;
         let conn_id = id;
         lock(streams).insert(conn_id, copy);
-        let (app, open) = (Arc::clone(app), Arc::clone(streams));
+        let (app, open, tls) = (Arc::clone(app), Arc::clone(streams), tls.cloned());
         let spawned = std::thread::Builder::new().name("talusd-sync-conn".into()).spawn(move || {
             let peer = stream.peer_addr();
-            if let Err(e) = serve(&app, stream)
+            if let Err(e) = serve(&app, stream, tls)
                 && !matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::ConnectionReset)
             {
                 match peer {
@@ -132,13 +143,61 @@ fn accept(app: &Arc<App>, listener: &TcpListener, stop: &AtomicBool, streams: &S
     }
 }
 
-fn serve(app: &App, stream: TcpStream) -> io::Result<()> {
+/// A connection whose reads must all finish by `until`, if that is set. A
+/// timeout per read alone would let a client that sends a byte now and then
+/// hold its slot for hours without a key.
+struct Socket {
+    stream: TcpStream,
+    until: Cell<Option<Instant>>,
+}
+
+impl Socket {
+    /// The client is known: from now on only silence ends the connection.
+    fn admitted(&self) -> io::Result<()> {
+        self.until.set(None);
+        self.stream.set_read_timeout(Some(IDLE_TIMEOUT))
+    }
+}
+
+impl Read for &Socket {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if let Some(until) = self.until.get() {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
+            self.stream.set_read_timeout(Some(left))?;
+        }
+        (&self.stream).read(buf)
+    }
+}
+
+impl Write for &Socket {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        (&self.stream).write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        (&self.stream).flush()
+    }
+}
+
+fn serve(app: &App, stream: TcpStream, tls: Option<Arc<ServerConfig>>) -> io::Result<()> {
     stream.set_nodelay(true)?;
     stream.set_write_timeout(Some(Duration::from_secs(30)))?;
-    stream.set_read_timeout(Some(HELLO_TIMEOUT))?;
-    let mut r = BufReader::new(stream.try_clone()?);
-    let mut w = BufWriter::new(stream.try_clone()?);
+    let sock = Socket { stream, until: Cell::new(Some(Instant::now() + HELLO_TIMEOUT)) };
+    match tls {
+        None => receive(app, &sock, &sock, &sock),
+        Some(t) => {
+            let s = tls::accept(t, &sock)?;
+            receive(app, &sock, &s, &s)
+        }
+    }
+}
 
+/// Checks the introduction read from `r`, then hands over to the hub.
+fn receive(app: &App, sock: &Socket, r: impl Read, w: impl Write) -> io::Result<()> {
+    let (mut r, mut w) = (BufReader::new(r), BufWriter::new(w));
     let hello = read_hello(&mut r)?;
     let access = match admit(app, &hello) {
         Ok(a) => a,
@@ -149,7 +208,7 @@ fn serve(app: &App, stream: TcpStream) -> io::Result<()> {
         }
     };
     let Some(tenant) = &access.tenant else { return Ok(()) };
-    stream.set_read_timeout(Some(IDLE_TIMEOUT))?;
+    sock.admitted()?;
     let hub = if access.relay { &tenant.relays } else { &tenant.nodes };
     hub.handle(OneHello::new(hello, r), w)
 }

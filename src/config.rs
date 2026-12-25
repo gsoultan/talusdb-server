@@ -64,13 +64,19 @@ impl Default for Http {
     }
 }
 
-/// The sync listener. The sync protocol has no encryption yet.
+/// The sync listener.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Sync {
     /// Address to listen on.
     pub listen: SocketAddr,
-    /// Allow a public address although sync is unencrypted.
+    /// PEM certificate chain. Set together with `tls_key`; nodes then connect
+    /// with `tls://`. May be the same files as for HTTP.
+    pub tls_cert: Option<PathBuf>,
+    /// PEM private key.
+    pub tls_key: Option<PathBuf>,
+    /// Allow a public address without TLS (keys and logs then travel
+    /// unencrypted). For use inside a private tunnel.
     #[serde(default)]
     pub allow_plaintext: bool,
     /// Most nodes connected at once. Each takes one thread.
@@ -300,10 +306,13 @@ impl Config {
             )));
         }
         if let Some(s) = &self.sync {
-            if !s.allow_plaintext && !s.listen.ip().is_loopback() {
+            if s.tls_cert.is_some() != s.tls_key.is_some() {
+                return Err("sync: set tls_cert and tls_key together".into());
+            }
+            if s.tls_cert.is_none() && !s.allow_plaintext && !s.listen.ip().is_loopback() {
                 return Err(Error(format!(
-                    "sync: {} is reachable from other machines and sync is not encrypted yet. \
-                     Set allow_plaintext = true if the network is private or a tunnel",
+                    "sync: {} is reachable from other machines but has no TLS. Set tls_cert and tls_key, \
+                     or allow_plaintext = true inside a private tunnel",
                     s.listen
                 )));
             }
@@ -407,7 +416,10 @@ mod tests {
         rejects(&format!("[http]\nlisten = '0.0.0.0:1'\n{t}"), "no TLS");
         parse(&format!("[http]\nlisten = '0.0.0.0:1'\nallow_plaintext = true\n{t}")).unwrap();
         rejects(&format!("[http]\ntls_cert = 'x'\n{t}"), "together");
-        rejects(&format!("[sync]\nlisten = '0.0.0.0:1'\n{t}"), "not encrypted");
+        rejects(&format!("[sync]\nlisten = '0.0.0.0:1'\n{t}"), "sync: 0.0.0.0:1 is reachable");
+        rejects(&format!("[sync]\nlisten = '0.0.0.0:1'\ntls_key = 'x'\n{t}"), "together");
+        parse(&format!("[sync]\nlisten = '0.0.0.0:1'\ntls_cert = 'x'\ntls_key = 'x'\n{t}")).unwrap();
+        parse(&format!("[sync]\nlisten = '0.0.0.0:1'\nallow_plaintext = true\n{t}")).unwrap();
         rejects(&format!("[limits]\nmax_rows = 0\n{t}"), "max_rows");
         rejects(&format!("[limits]\ntypo = 0\n{t}"), "typo");
         rejects(&format!("{t}{t}"), "twice");

@@ -56,7 +56,8 @@ fn serve(cfg: &Config) -> Result<()> {
     eprintln!("talusd: storing in {}", cfg.data_dir.display());
     eprintln!("talusd: listening on {scheme}://{}", server.http_addr());
     if let Some(a) = server.sync_addr() {
-        eprintln!("talusd: receiving sync on tcp://{a}");
+        let tls = cfg.sync.as_ref().is_some_and(|s| s.tls_cert.is_some());
+        eprintln!("talusd: receiving sync on {}://{a}", if tls { "tls" } else { "tcp" });
     }
     let got =
         kinetio::try_block_on(async { Signals::new(&watched)?.recv().await }).and_then(|r| r).map_err(at);

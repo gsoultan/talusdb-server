@@ -14,6 +14,7 @@ use hyper_util::rt::TokioIo;
 use kinetio::io::PollStream;
 use kinetio::net::{TcpListener, TcpStream};
 use kinetio::sync::{CancellationToken, mpsc};
+use talus::ship::tls::server_config;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_rustls::TlsAcceptor;
 use tokio_rustls::rustls::ServerConfig;
@@ -64,6 +65,10 @@ impl Server {
             (Some(c), Some(k)) => Some(tls(c, k)?),
             _ => None,
         };
+        let sync_tls = match cfg.sync.as_ref().map(|s| (&s.tls_cert, &s.tls_key)) {
+            Some((Some(c), Some(k))) => Some(server_config(c, k).map_err(|e| Error::new("sync", e))?),
+            _ => None,
+        };
         let app = Arc::new(App::new(cfg, Store::open(cfg)?)?);
 
         // Every core gets its own listener on the one port. All are bound
@@ -83,7 +88,7 @@ impl Server {
             None => None,
             Some(s) => Some(
                 std::net::TcpListener::bind(s.listen)
-                    .and_then(|l| SyncServer::start(Arc::clone(&app), l))
+                    .and_then(|l| SyncServer::start(Arc::clone(&app), l, sync_tls))
                     .map_err(|e| Error::new(format!("sync: {}", s.listen), e))?,
             ),
         };
