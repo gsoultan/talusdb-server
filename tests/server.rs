@@ -574,3 +574,164 @@ fn https() {
     assert!(!String::from_utf8_lossy(&out).contains("200"));
     s.stop().unwrap();
 }
+
+const LOGS: &str = "/opentelemetry.proto.collector.logs.v1.LogsService/Export";
+const OTLP_JSON: &str = r#"{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"shop"}}]},
+    "scopeLogs":[{"logRecords":[{"severityNumber":17,"body":{"stringValue":"it broke"}}]}]}]}"#;
+
+/// `it broke` from `shop`, as an OTLP protobuf message.
+fn otlp_proto() -> Vec<u8> {
+    let msg = |number: u8, parts: &[&[u8]]| {
+        let b = parts.concat();
+        [&[number << 3 | 2, b.len() as u8][..], &b].concat()
+    };
+    let resource = msg(1, &[&msg(1, &[&msg(1, &[b"service.name"]), &msg(2, &[&msg(1, &[b"shop"])])])]);
+    let record = msg(2, &[&[2 << 3, 17], &msg(5, &[&msg(1, &[b"it broke"])])]);
+    msg(1, &[&resource, &msg(2, &[&record])])
+}
+
+fn gzip(b: &[u8]) -> Vec<u8> {
+    let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    e.write_all(b).unwrap();
+    e.finish().unwrap()
+}
+
+#[test]
+fn opentelemetry_over_http() {
+    let t = Setup::new("[limits]\nmax_line_bytes = 500\n");
+    let s = t.start();
+    let key = t.key("a-write");
+    let post = |key: &str, headers: &str, body: &[u8]| http(&s, "POST", "/v1/logs", key, headers, body);
+    let (pb, js) = ("Content-Type: application/x-protobuf\r\n", "Content-Type: application/json; x=y\r\n");
+
+    let r = post(key, js, OTLP_JSON.as_bytes());
+    assert_eq!((r.status, r.body.as_str()), (200, "{}"));
+    let r = post(key, pb, &otlp_proto());
+    assert_eq!((r.status, r.body.as_str()), (200, ""));
+    assert!(r.head.contains("application/x-protobuf"));
+    let r = post(key, &format!("{pb}Content-Encoding: gzip\r\n"), &gzip(&otlp_proto()));
+    assert_eq!(r.status, 200);
+    assert_eq!(count(&s, t.key("a-read"), "source=shop level=error \"it broke\""), 3);
+
+    // Part of a request refused is still a success, with a note.
+    let long = OTLP_JSON.replace("it broke", &"x".repeat(600));
+    let r = post(key, js, long.as_bytes());
+    assert_eq!(r.status, 200);
+    assert_eq!(r.json()["partialSuccess"]["rejectedLogRecords"], "1");
+
+    // Errors come as a Status message in the request's format.
+    let r = post(key, js, b"{");
+    assert_eq!((r.status, &r.json()["code"]), (400, &json!(3)));
+    let r = post("tk_wrong", pb, b"");
+    assert_eq!((r.status, r.body.as_bytes()[..2].to_vec()), (401, vec![8, 16]));
+    assert!(r.head.contains("www-authenticate"));
+    assert_eq!(post(t.key("a-read"), js, b"{}").status, 403);
+    assert_eq!(post(key, "", b"{}").status, 415);
+    assert_eq!(http(&s, "GET", "/v1/logs", key, "", b"").status, 405);
+    let r = http(&s, "POST", "/v1/traces", key, pb, b"");
+    assert_eq!(r.status, 404);
+    assert!(r.body.contains("only OpenTelemetry logs"));
+    s.stop().unwrap();
+}
+
+/// Calls made one after another on one HTTP/2 connection. Returns each
+/// answer's gRPC status, message and body.
+fn grpc(s: &Server, calls: &[(&str, &str, &str, Vec<u8>)]) -> Vec<(String, String, Vec<u8>)> {
+    use http_body_util::{BodyExt, Full};
+    use hyper::body::Bytes;
+    use hyper_util::rt::TokioIo;
+    let addr = s.http_addr();
+    kinetio::block_on(async move {
+        let c = kinetio::net::TcpStream::connect(addr).await.unwrap();
+        let io = TokioIo::new(kinetio::io::PollStream::new(c));
+        let (mut send, conn) =
+            hyper::client::conn::http2::handshake(kinetio::compat::HyperExecutor, io).await.unwrap();
+        drop(kinetio::spawn(async move {
+            let _ = conn.await;
+        }));
+        let mut out = Vec::new();
+        for (path, key, encoding, body) in calls {
+            let req = hyper::Request::post(format!("http://{addr}{path}"))
+                .header("content-type", "application/grpc")
+                .header("te", "trailers")
+                .header("grpc-encoding", *encoding)
+                .header("authorization", format!("Bearer {key}"))
+                .body(Full::new(Bytes::from(body.clone())))
+                .unwrap();
+            let r = send.send_request(req).await.unwrap();
+            assert_eq!(r.status(), 200);
+            assert_eq!(r.headers()["content-type"], "application/grpc");
+            let (head, body) = r.into_parts();
+            // An error is headers alone; a success ends with trailers.
+            let failed = head.headers.contains_key("grpc-status");
+            assert_eq!(hyper::body::Body::is_end_stream(&body), failed);
+            let body = body.collect().await.unwrap();
+            let h = body.trailers().cloned().unwrap_or(head.headers);
+            let get = |k| h.get(k).map_or("", |v| v.to_str().unwrap()).to_owned();
+            out.push((get("grpc-status"), get("grpc-message"), body.to_bytes().to_vec()));
+        }
+        out
+    })
+}
+
+fn frame(compressed: u8, message: &[u8]) -> Vec<u8> {
+    [&[compressed][..], &(message.len() as u32).to_be_bytes(), message].concat()
+}
+
+#[test]
+fn opentelemetry_over_grpc() {
+    let t = Setup::new("[limits]\nmax_body_bytes = 5000\nmax_decompressed_bytes = 20000\n");
+    let s = t.start();
+    let key = t.key("a-write");
+    let traces = "/opentelemetry.proto.collector.trace.v1.TraceService/Export";
+    let got = grpc(
+        &s,
+        &[
+            (LOGS, key, "identity", frame(0, &otlp_proto())),
+            (LOGS, key, "gzip", frame(1, &gzip(&otlp_proto()))),
+            (LOGS, key, "gzip", frame(0, &otlp_proto())),
+            (LOGS, key, "identity", frame(0, b"")),
+            (LOGS, "tk_wrong", "identity", frame(0, &otlp_proto())),
+            (LOGS, t.key("a-read"), "identity", frame(0, &otlp_proto())),
+            (LOGS, key, "snappy", frame(1, b"x")),
+            (LOGS, key, "identity", frame(0, b"\x0b")),
+            (LOGS, key, "identity", b"\0\0".to_vec()),
+            (LOGS, key, "identity", [frame(0, b""), frame(0, b"")].concat()),
+            (LOGS, key, "gzip", frame(1, &gzip(&vec![0; 30_000]))),
+            (LOGS, key, "identity", frame(0, &vec![0; 5_001])),
+            (traces, key, "identity", frame(0, b"")),
+        ],
+    );
+    let codes: Vec<_> = got.iter().map(|(code, ..)| code.as_str()).collect();
+    assert_eq!(codes, ["0", "0", "0", "0", "16", "7", "12", "3", "3", "3", "8", "8", "12"]);
+    assert_eq!(got[0].2, frame(0, b""));
+    assert!(got[4].1.contains("valid key"));
+    assert_eq!(count(&s, t.key("a-read"), "source=shop level=error \"it broke\""), 3);
+    s.stop().unwrap();
+}
+
+#[test]
+fn an_overloaded_server_asks_opentelemetry_clients_to_retry() {
+    let t = Setup::new("[limits]\nmax_body_bytes = 1000\nmax_inflight_bytes = 1000\n");
+    let s = t.start();
+    let key = t.key("a-write");
+    // Another client holds most of the memory for request bodies.
+    let mut c = TcpStream::connect(s.http_addr()).unwrap();
+    let head = format!(
+        "POST /v1/logs HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {key}\r\n\
+         Content-Type: application/json\r\nContent-Length: 1000\r\n\r\n"
+    );
+    c.write_all(head.as_bytes()).unwrap();
+    c.write_all(&[b' '; 990]).unwrap();
+    eventually("the bytes to arrive", || {
+        http(&s, "GET", "/metrics", t.key("metrics"), "", b"").body.contains("inflight_bytes 990\n")
+    });
+    let r = http(&s, "POST", "/v1/logs", key, "Content-Type: application/json\r\n", OTLP_JSON.as_bytes());
+    assert_eq!(r.status, 429);
+    assert!(r.head.contains("retry-after"));
+    // 14 is UNAVAILABLE, which clients send again.
+    assert_eq!(grpc(&s, &[(LOGS, key, "identity", frame(0, &otlp_proto()))])[0].0, "14");
+    drop(c);
+    eventually("free memory", || grpc(&s, &[(LOGS, key, "identity", frame(0, &otlp_proto()))])[0].0 == "0");
+    s.stop().unwrap();
+}
