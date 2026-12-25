@@ -7,6 +7,7 @@ queries over HTTP:
 - **TalusDB nodes and hubs** stream their data in over the sync protocol. No
   application code changes, and a node resumes where it stopped after an
   outage.
+- **OpenTelemetry** SDKs and Collectors send logs over gRPC or HTTP.
 - **Log shippers and scripts** send JSON lines over HTTP.
 - **People and tools** ask questions in the TalusDB
   [query language](https://github.com/gsoultan/talusdb#typed-queries).
@@ -84,6 +85,58 @@ auth.strategy = "bearer"
 auth.token = "${TALUS_KEY}"
 ```
 
+## Send OpenTelemetry logs
+
+Point any OTLP exporter at the same address and add a key with the scope
+`write`. In an OpenTelemetry Collector:
+
+```yaml
+exporters:
+  otlp_grpc/talus:   # called `otlp` in older Collectors
+    endpoint: logs.example.com:8443
+    headers:
+      authorization: "Bearer ${env:TALUS_KEY}"
+
+service:
+  pipelines:
+    logs:
+      receivers: [otlp]
+      exporters: [otlp_grpc/talus]
+```
+
+In an application with an OpenTelemetry SDK:
+
+```sh
+export OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=https://logs.example.com:8443/v1/logs
+export OTEL_EXPORTER_OTLP_LOGS_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_LOGS_HEADERS="authorization=Bearer%20$TALUS_KEY"
+```
+
+gRPC and HTTP (`POST /v1/logs`, protobuf or JSON) share one port, and bodies
+may be compressed with gzip or zstd. Only logs are stored: turn trace and
+metric exporters off or send them elsewhere.
+
+| Column or field | Taken from |
+|---|---|
+| time | the record's time, else its observed time, else the time of arrival |
+| source | the resource's `service.name`, else its `host.name` |
+| level | the severity number (9 to 12 are `info`, and so on), else the severity text |
+| message | the body; a map or list is kept as JSON text |
+| fields | resource and record attributes under their own names, with nested maps as dotted names. A record's own attribute wins over its resource's |
+| `trace_id`, `span_id`, `trace_flags` | the record's trace context, ids in hex |
+| `otel.scope.name`, `otel.scope.version` | the library or logger that made the record; its attributes are `otel.scope.*` |
+| `severity_text`, `event.name` | as sent; the text is left out when it only repeats the level |
+
+- A record that does not fit (over `limits.max_line_bytes`, or an attribute
+  over 65,535 bytes) is refused alone and reported to the client as a partial
+  success. The others are stored.
+- When the server is overloaded or its disk is full, it answers `UNAVAILABLE`
+  or `429`/`503`, and clients send the same logs again later. As with JSON
+  lines, that can store some rows twice.
+- A request is refused as too large when its rows would take more than
+  `limits.max_decompressed_bytes`. Each row repeats its resource's attributes,
+  so send smaller batches if you see this.
+
 ## Query
 
 ```sh
@@ -145,7 +198,7 @@ server treats the node as new and it sends again what is still in its log.
 ## How it is built
 
 - Network I/O runs on [kinetio](https://github.com/gsoultan/kinetio), one
-  thread per core, with hyper for HTTP/1.1 and rustls for TLS.
+  thread per core, with hyper for HTTP/1.1 and gRPC, and rustls for TLS.
 - Engine work runs on blocking threads, so a heavy query does not stall the
   network. Sync uses the `talus-hub` library, one thread per connected node.
 - Load is bounded everywhere: connections, bytes in flight, writes, queries,
@@ -154,7 +207,7 @@ server treats the node as new and it sends again what is still in its log.
 
 ## Not built yet
 
-- OpenTelemetry (OTLP), Loki and Elasticsearch intake; the Loki read API for
+- Loki and Elasticsearch intake; OpenTelemetry traces and metrics; the Loki read API for
   Grafana; live tail.
 - Changing keys or tenants without a restart.
 - Stopping the engine early: a query that finds nothing keeps its slot after

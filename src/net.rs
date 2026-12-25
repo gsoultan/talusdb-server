@@ -10,6 +10,7 @@ use std::rc::Rc;
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
+use hyper::HeaderMap;
 use hyper::body::{Bytes, Frame};
 use kinetio::sync::mpsc;
 use kinetio::time::Sleep;
@@ -195,6 +196,8 @@ pub(crate) struct Body {
 pub(crate) enum Kind {
     Full(Bytes),
     Stream(Answer),
+    /// A gRPC answer: one message, then the trailers.
+    Grpc(Bytes, Option<HeaderMap>),
 }
 
 impl hyper::body::Body for Body {
@@ -209,14 +212,24 @@ impl hyper::body::Body for Body {
             Kind::Full(b) if b.is_empty() => Poll::Ready(None),
             Kind::Full(b) => Poll::Ready(Some(std::mem::take(b))),
             Kind::Stream(a) => a.poll(cx),
+            Kind::Grpc(b, trailers) if b.is_empty() => {
+                return Poll::Ready(trailers.take().map(|t| Ok(Frame::trailers(t))));
+            }
+            Kind::Grpc(b, _) => Poll::Ready(Some(std::mem::take(b))),
         };
         next.map(|b| b.map(|b| Ok(Frame::data(b))))
+    }
+
+    /// True for an empty body, which HTTP/2 then sends as headers alone. gRPC
+    /// clients need that when an error has no message.
+    fn is_end_stream(&self) -> bool {
+        matches!(&self.kind, Kind::Full(b) if b.is_empty())
     }
 
     fn size_hint(&self) -> hyper::body::SizeHint {
         match &self.kind {
             Kind::Full(b) => hyper::body::SizeHint::with_exact(b.len() as u64),
-            Kind::Stream(_) => hyper::body::SizeHint::default(),
+            Kind::Stream(_) | Kind::Grpc(..) => hyper::body::SizeHint::default(),
         }
     }
 }
