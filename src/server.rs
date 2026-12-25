@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 
 use hyper::service::service_fn;
 use hyper_util::rt::TokioIo;
+use hyper_util::server::conn::auto;
+use kinetio::compat::HyperExecutor;
 use kinetio::io::PollStream;
 use kinetio::net::{TcpListener, TcpStream};
 use kinetio::sync::{CancellationToken, mpsc};
@@ -34,6 +36,11 @@ const DRAIN: Duration = Duration::from_secs(10);
 /// A client may take this long over the TLS handshake.
 const HANDSHAKE: Duration = Duration::from_secs(10);
 
+/// gRPC calls one connection may have open.
+const STREAMS: u32 = 100;
+/// Bytes a gRPC client may send before the server has read them.
+const WINDOW: u32 = 1 << 20;
+
 /// A running server.
 #[derive(Debug)]
 pub struct Server {
@@ -49,12 +56,15 @@ fn tls(cert: &Path, key: &Path) -> Result<TlsAcceptor> {
         .and_then(Iterator::collect::<std::result::Result<Vec<_>, _>>)
         .map_err(|e| Error::new(cert.display(), e))?;
     let key_der = PrivateKeyDer::from_pem_file(key).map_err(|e| Error::new(key.display(), e))?;
-    let config = ServerConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
+    let mut config = ServerConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
         .with_safe_default_protocol_versions()
         .map_err(|e| Error::new("TLS", e))?
         .with_no_client_auth()
         .with_single_cert(chain, key_der)
         .map_err(|e| Error::new("TLS certificate", e))?;
+    // The first one the client also knows is used, so only clients that need
+    // HTTP/2, which are gRPC clients, get it.
+    config.alpn_protocols = vec![b"http/1.1".to_vec(), b"h2".to_vec()];
     Ok(TlsAcceptor::from(Arc::new(config)))
 }
 
@@ -241,7 +251,14 @@ where
         let (app, activity) = (Arc::clone(&app), activity.clone());
         async move { Ok::<_, std::convert::Infallible>(http::serve(app, activity, req).await) }
     });
-    let mut conn = std::pin::pin!(hyper::server::conn::http1::Builder::new().serve_connection(io, service));
+    // HTTP/1.1, or HTTP/2 if the client opens with its preface.
+    let mut builder = auto::Builder::new(HyperExecutor);
+    builder
+        .http2()
+        .max_concurrent_streams(STREAMS)
+        .initial_stream_window_size(WINDOW)
+        .initial_connection_window_size(WINDOW);
+    let mut conn = std::pin::pin!(builder.serve_connection(io, service));
     // Errors here are the client's: gone, too slow, or not speaking HTTP.
     let finished = kinetio::select! {
         _r = conn.as_mut() => true,

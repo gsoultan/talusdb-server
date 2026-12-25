@@ -15,12 +15,12 @@ use talus::{MAX_FIELDS_BYTES, MAX_SOURCE, Value, WriteBatch};
 use crate::timefmt;
 
 /// Batches are handed to the engine at this size.
-const BATCH_BYTES: usize = 1 << 20;
+pub(crate) const BATCH_BYTES: usize = 1 << 20;
 /// Rows per batch, well under the engine's buffer.
-const BATCH_ROWS: usize = 16 << 10;
+pub(crate) const BATCH_ROWS: usize = 16 << 10;
 /// Longest field name and string value the engine stores.
-const MAX_KEY: usize = 255;
-const MAX_STR: usize = u16::MAX as usize;
+pub(crate) const MAX_KEY: usize = 255;
+pub(crate) const MAX_STR: usize = u16::MAX as usize;
 /// Line errors returned to the client.
 const MAX_ERRORS: usize = 10;
 
@@ -102,6 +102,8 @@ pub enum Failure {
     Body(io::Error),
     /// The body is over the decompressed size limit.
     TooLarge,
+    /// There is no memory free for the body now.
+    Busy,
     /// The engine refused a write.
     Store(talus::Error),
 }
@@ -316,19 +318,23 @@ fn text(v: Json) -> String {
 /// The engine's severity (1 trace to 6 fatal) of a level name, or a number
 /// from 0 to 255 as it is.
 fn level(v: &Json) -> Option<u8> {
-    let s = match v {
-        Json::Number(n) => return n.as_u64().and_then(|n| u8::try_from(n).ok()),
-        Json::String(s) => s.to_ascii_lowercase(),
-        _ => return None,
-    };
-    Some(match s.as_str() {
+    match v {
+        Json::Number(n) => n.as_u64().and_then(|n| u8::try_from(n).ok()),
+        Json::String(s) => level_number(s).or_else(|| s.parse().ok()),
+        _ => None,
+    }
+}
+
+/// The engine's severity of a level name.
+pub(crate) fn level_number(name: &str) -> Option<u8> {
+    Some(match name.to_ascii_lowercase().as_str() {
         "trace" => 1,
         "debug" => 2,
         "info" | "information" | "informational" | "notice" => 3,
         "warn" | "warning" => 4,
         "error" | "err" => 5,
         "fatal" | "critical" | "crit" | "alert" | "emerg" | "emergency" | "panic" => 6,
-        _ => return s.parse().ok(),
+        _ => return None,
     })
 }
 

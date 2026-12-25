@@ -55,6 +55,12 @@ impl Held {
         }
         ok
     }
+
+    /// True if `n` more units could be free at some time, because this alone
+    /// is not over the limit.
+    pub fn may_grow(&self, n: usize) -> bool {
+        self.n.checked_add(n).is_some_and(|t| t <= self.gate.max)
+    }
 }
 
 impl Drop for Held {
@@ -73,7 +79,7 @@ mod tests {
         let mut a = g.take(2).unwrap();
         assert!(g.take(2).is_none());
         assert!(a.grow(1));
-        assert!(!a.grow(1));
+        assert!(!a.grow(1) && !a.may_grow(1));
         assert_eq!(g.used(), 3);
         drop(a);
         assert_eq!(g.used(), 0);

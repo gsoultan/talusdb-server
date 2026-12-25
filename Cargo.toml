@@ -16,8 +16,8 @@ talus-hub = { git = "https://github.com/gsoultan/talusdb", rev = "b22acbd7fac452
 
 # Runtime and HTTP.
 kinetio = { version = "0.3", default-features = false, features = ["hyper", "tokio-io"] }
-hyper = { version = "1", default-features = false, features = ["http1", "server"] }
-hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
+hyper = { version = "1", default-features = false, features = ["http1", "http2", "server"] }
+hyper-util = { version = "0.1", default-features = false, features = ["server-auto", "tokio"] }
 http-body-util = "0.1"
 # Only its I/O traits; no Tokio runtime is started.
 tokio = { version = "1", default-features = false }
@@ -28,12 +28,13 @@ flate2 = "1"
 zstd = { version = "0.13", default-features = false }
 getrandom = "0.3"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["raw_value"] }
 sha2 = "0.10"
 time = { version = "0.3", default-features = false, features = ["std", "formatting", "parsing"] }
 toml = "0.9"
 
 [dev-dependencies]
+hyper = { version = "1", default-features = false, features = ["client", "http2"] }
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 
 [lints.rust]

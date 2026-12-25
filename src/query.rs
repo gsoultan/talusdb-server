@@ -188,7 +188,7 @@ fn put_value(w: &mut Vec<u8>, v: Value<'_>) {
 }
 
 /// The name of an engine severity.
-fn level_name(s: u8) -> Option<&'static str> {
+pub(crate) fn level_name(s: u8) -> Option<&'static str> {
     Some(match s {
         1 => "trace",
         2 => "debug",
