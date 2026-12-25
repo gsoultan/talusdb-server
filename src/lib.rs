@@ -1,5 +1,5 @@
 //! talusd, the TalusDB server: one process that receives logs from log
-//! shippers over HTTP and from TalusDB nodes and hubs over the sync
+//! shippers over HTTP and OpenTelemetry, and from TalusDB nodes and hubs over the sync
 //! protocol, and answers typed queries over HTTP.
 //!
 //! Network I/O runs on kinetio cores. Everything that touches the engine
@@ -11,6 +11,7 @@ pub mod gate;
 pub mod http;
 pub mod ingest;
 mod net;
+pub mod otlp;
 pub mod query;
 pub mod server;
 pub mod store;

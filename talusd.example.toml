@@ -29,7 +29,7 @@ retention = "30d"
 
 # Make each key with `talusd key`. This file holds only the hash.
 
-# A log shipper.
+# A log shipper, or an OpenTelemetry Collector or SDK.
 [[key]]
 name = "shippers"
 hash = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
