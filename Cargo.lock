@@ -261,6 +261,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
+name = "errno"
+version = "0.3.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
+dependencies = [
+ "libc",
+ "windows-sys 0.52.0",
+]
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -512,10 +522,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
-name = "looma"
-version = "0.3.0"
+name = "linux-raw-sys"
+version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1a47855f5ca6c158eea9c7be7c41401f76a210ef65ce892563b5089fbccd21d5"
+checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
+
+[[package]]
+name = "looma"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aaaddeea98c98415778ecd08886b1a28079d5446334d6d9ca57078dfbcf9bf36"
 
 [[package]]
 name = "lz4"
@@ -736,6 +752,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustix"
+version = "1.1.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "78fc28619c8989d5a51b5e9d2aa50debdfbb0ede0659b117f31a1bf800072f51"
+dependencies = [
+ "bitflags",
+ "errno",
+ "libc",
+ "linux-raw-sys",
+ "windows-sys 0.52.0",
+]
+
+[[package]]
 name = "rustls"
 version = "0.23.49"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -949,8 +978,8 @@ dependencies = [
 
 [[package]]
 name = "talus"
-version = "0.1.0"
-source = "git+https://github.com/gsoultan/talusdb?rev=b22acbd7fac45244677671c48f67e75bfd13d9ad#b22acbd7fac45244677671c48f67e75bfd13d9ad"
+version = "0.2.0"
+source = "git+https://github.com/gsoultan/talusdb?rev=f267682765ca263c1622dc224a8ec57fa517dd23#f267682765ca263c1622dc224a8ec57fa517dd23"
 dependencies = [
  "bytehunt",
  "looma",
@@ -962,13 +991,16 @@ dependencies = [
 
 [[package]]
 name = "talus-env"
-version = "0.1.0"
-source = "git+https://github.com/gsoultan/talusdb?rev=b22acbd7fac45244677671c48f67e75bfd13d9ad#b22acbd7fac45244677671c48f67e75bfd13d9ad"
+version = "0.2.0"
+source = "git+https://github.com/gsoultan/talusdb?rev=f267682765ca263c1622dc224a8ec57fa517dd23#f267682765ca263c1622dc224a8ec57fa517dd23"
+dependencies = [
+ "rustix",
+]
 
 [[package]]
 name = "talus-format"
-version = "0.1.0"
-source = "git+https://github.com/gsoultan/talusdb?rev=b22acbd7fac45244677671c48f67e75bfd13d9ad#b22acbd7fac45244677671c48f67e75bfd13d9ad"
+version = "0.2.0"
+source = "git+https://github.com/gsoultan/talusdb?rev=f267682765ca263c1622dc224a8ec57fa517dd23#f267682765ca263c1622dc224a8ec57fa517dd23"
 dependencies = [
  "bytehunt",
  "bytesum",
@@ -978,8 +1010,8 @@ dependencies = [
 
 [[package]]
 name = "talus-hub"
-version = "0.1.0"
-source = "git+https://github.com/gsoultan/talusdb?rev=b22acbd7fac45244677671c48f67e75bfd13d9ad#b22acbd7fac45244677671c48f67e75bfd13d9ad"
+version = "0.2.0"
+source = "git+https://github.com/gsoultan/talusdb?rev=f267682765ca263c1622dc224a8ec57fa517dd23#f267682765ca263c1622dc224a8ec57fa517dd23"
 dependencies = [
  "talus",
  "talus-env",
@@ -989,8 +1021,8 @@ dependencies = [
 
 [[package]]
 name = "talus-ship"
-version = "0.1.0"
-source = "git+https://github.com/gsoultan/talusdb?rev=b22acbd7fac45244677671c48f67e75bfd13d9ad#b22acbd7fac45244677671c48f67e75bfd13d9ad"
+version = "0.2.0"
+source = "git+https://github.com/gsoultan/talusdb?rev=f267682765ca263c1622dc224a8ec57fa517dd23#f267682765ca263c1622dc224a8ec57fa517dd23"
 dependencies = [
  "bytesum",
  "lz4",
@@ -1001,8 +1033,8 @@ dependencies = [
 
 [[package]]
 name = "talus-wal"
-version = "0.1.0"
-source = "git+https://github.com/gsoultan/talusdb?rev=b22acbd7fac45244677671c48f67e75bfd13d9ad#b22acbd7fac45244677671c48f67e75bfd13d9ad"
+version = "0.2.0"
+source = "git+https://github.com/gsoultan/talusdb?rev=f267682765ca263c1622dc224a8ec57fa517dd23#f267682765ca263c1622dc224a8ec57fa517dd23"
 dependencies = [
  "bytesum",
  "talus-env",
