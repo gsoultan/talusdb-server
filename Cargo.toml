@@ -10,9 +10,9 @@ publish = false
 
 [dependencies]
 # The engine, its hub (sync receiver) and the sync wire protocol. Pinned to
-# the commit that added TLS to sync, until a release after v0.1.0 has it.
-talus = { git = "https://github.com/gsoultan/talusdb", rev = "b22acbd7fac45244677671c48f67e75bfd13d9ad" }
-talus-hub = { git = "https://github.com/gsoultan/talusdb", rev = "b22acbd7fac45244677671c48f67e75bfd13d9ad" }
+# the commit that moved to looma 0.5.1, until a release after v0.2.0 has it.
+talus = { git = "https://github.com/gsoultan/talusdb", rev = "f267682765ca263c1622dc224a8ec57fa517dd23" }
+talus-hub = { git = "https://github.com/gsoultan/talusdb", rev = "f267682765ca263c1622dc224a8ec57fa517dd23" }
 
 # Runtime and HTTP.
 kinetio = { version = "0.3", default-features = false, features = ["hyper", "tokio-io"] }
