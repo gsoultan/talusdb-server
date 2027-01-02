@@ -13,7 +13,7 @@ use hyper::header::{self, HeaderMap, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode, Version};
 use kinetio::sync::mpsc;
 use serde_json::json;
-use talus::Durability;
+use talora::Durability;
 
 use crate::config::{Config, KeyHash, Limits, Scope, hash_key};
 use crate::gate::{Gate, Held};
@@ -340,10 +340,10 @@ impl Encoding {
 
 /// How durable the client wants its rows to be before the answer.
 fn durability(h: &HeaderMap) -> std::result::Result<Durability, Refused> {
-    match h.get("x-talus-durability").map(HeaderValue::as_bytes) {
+    match h.get("x-talora-durability").map(HeaderValue::as_bytes) {
         None | Some(b"synced") => Ok(Durability::Synced),
         Some(b"written") => Ok(Durability::Written),
-        _ => Err(Refused::new(StatusCode::BAD_REQUEST, "X-Talus-Durability must be synced or written")),
+        _ => Err(Refused::new(StatusCode::BAD_REQUEST, "X-Talora-Durability must be synced or written")),
     }
 }
 
@@ -361,7 +361,7 @@ fn stopped(e: Failure, bounds: Bounds) -> Refused {
         ),
         Failure::Busy => Refused::new(StatusCode::TOO_MANY_REQUESTS, TOO_MUCH),
         Failure::Store(e) => {
-            eprintln!("talusd: write failed: {e}");
+            eprintln!("talorad: write failed: {e}");
             Refused::new(store_status(&e), format_args!("could not store: {e}"))
         }
     }
@@ -385,7 +385,7 @@ async fn ingest_json(app: &Arc<App>, req: Request<Incoming>) -> Handled {
     let (report, res) = kinetio::spawn_blocking(move || {
         // Freed when the work ends, even if the client has gone.
         let _held = (held, slot);
-        let write = |b: &talus::WriteBatch| tenant.db.write_with(b, durability);
+        let write = |b: &talora::WriteBatch| tenant.db.write_with(b, durability);
         let (report, res) = match encoding.reader(Parts(parts.into())) {
             Ok(r) => ingest::json_lines(r, &map, timefmt::now(), bounds, write),
             Err(e) => (ingest::Report::default(), Err(Failure::Body(e))),
@@ -453,7 +453,7 @@ async fn store_otlp(app: &App, up: OtlpUpload) -> std::result::Result<otlp::Repo
     let (report, res) = kinetio::spawn_blocking(move || {
         // Freed when the work ends, even if the client has gone.
         let (_slot, mut held) = (slot, up.held);
-        let write = |b: &talus::WriteBatch| up.tenant.db.write_with(b, up.durability);
+        let write = |b: &talora::WriteBatch| up.tenant.db.write_with(b, up.durability);
         let (report, res) = match unpack(up.encoding, up.body, bounds.body, &mut held) {
             Ok(body) => otlp::logs(&body, up.format, timefmt::now(), bounds, write),
             Err(e) => (otlp::Report::default(), Err(e)),
@@ -594,9 +594,9 @@ fn percent_encode(s: &str) -> String {
     out
 }
 
-fn store_status(e: &talus::Error) -> StatusCode {
+fn store_status(e: &talora::Error) -> StatusCode {
     match e {
-        talus::Error::Io(std::io::ErrorKind::StorageFull) => StatusCode::INSUFFICIENT_STORAGE,
+        talora::Error::Io(std::io::ErrorKind::StorageFull) => StatusCode::INSUFFICIENT_STORAGE,
         _ => StatusCode::SERVICE_UNAVAILABLE,
     }
 }
@@ -617,7 +617,7 @@ async fn run_query(app: &Arc<App>, req: Request<Incoming>) -> Handled {
     } else {
         String::from_utf8(body).map_err(|_| bad("the query is not UTF-8"))?
     };
-    let parsed = talus::parse_query_at(text.trim_end(), timefmt::now()).map_err(|e| {
+    let parsed = talora::parse_query_at(text.trim_end(), timefmt::now()).map_err(|e| {
         Box::new(reply_json(StatusCode::BAD_REQUEST, &json!({ "error": e.message, "at": e.at })))
     })?;
     let slot = app
@@ -641,9 +641,9 @@ async fn run_query(app: &Arc<App>, req: Request<Incoming>) -> Handled {
             r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/x-ndjson"));
             Ok(r)
         }
-        Some(Err(e @ talus::Error::InvalidQuery(_))) => Err(bad(&e.to_string())),
+        Some(Err(e @ talora::Error::InvalidQuery(_))) => Err(bad(&e.to_string())),
         Some(Err(e)) => {
-            eprintln!("talusd: query failed: {e}");
+            eprintln!("talorad: query failed: {e}");
             Ok(error(StatusCode::INTERNAL_SERVER_ERROR, e))
         }
         None => Ok(error(StatusCode::GATEWAY_TIMEOUT, "the query ran out of time")),
@@ -664,9 +664,9 @@ fn nodes(app: &App, req: &Request<Incoming>) -> Handled {
 fn metrics(app: &App) -> String {
     let mut out = String::new();
     let mut family = |name: &str, kind: &str, help: &str, rows: Vec<(String, u64)>| {
-        let _ = writeln!(out, "# HELP talusd_{name} {help}\n# TYPE talusd_{name} {kind}");
+        let _ = writeln!(out, "# HELP talorad_{name} {help}\n# TYPE talorad_{name} {kind}");
         for (labels, v) in rows {
-            let _ = writeln!(out, "talusd_{name}{labels} {v}");
+            let _ = writeln!(out, "talorad_{name}{labels} {v}");
         }
     };
     let one = |v: usize| vec![(String::new(), v as u64)];
@@ -678,7 +678,7 @@ fn metrics(app: &App) -> String {
 
     // Tenant names need no escaping: the configuration allows only a-z, 0-9, - and _.
     let all: Vec<_> = app.store.tenants.iter().map(|t| (t, t.db.stats())).collect();
-    let mut per_tenant = |name: &str, kind: &str, help: &str, f: &dyn Fn(&Tenant, &talus::Stats) -> u64| {
+    let mut per_tenant = |name: &str, kind: &str, help: &str, f: &dyn Fn(&Tenant, &talora::Stats) -> u64| {
         let rows = all.iter().map(|(t, s)| (format!("{{tenant=\"{}\"}}", t.name), f(t, s))).collect();
         family(name, kind, help, rows);
     };

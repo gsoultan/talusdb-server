@@ -147,7 +147,7 @@ impl Answer {
     pub(crate) async fn start(
         mut rx: mpsc::Receiver<Message>,
         deadline: Instant,
-    ) -> Option<Result<Self, talus::Error>> {
+    ) -> Option<Result<Self, talora::Error>> {
         let left = deadline.saturating_duration_since(Instant::now());
         let first = match kinetio::time::timeout(left, rx.recv()).await.ok()?? {
             Message::Refused(e) => return Some(Err(e)),

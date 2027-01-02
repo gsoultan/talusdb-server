@@ -1,18 +1,18 @@
 [package]
-name = "talusd"
+name = "talorad"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
-description = "The TalusDB server: collects logs over the network and answers queries."
+description = "The TaloraDB server: collects logs over the network and answers queries."
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/gsoultan/talusdb-server"
+repository = "https://github.com/gsoultan/taloradb-server"
 publish = false
 
 [dependencies]
 # The engine, its hub (sync receiver) and the sync wire protocol. Pinned to
-# the commit that moved to looma 0.5.1, until a release after v0.2.0 has it.
-talus = { git = "https://github.com/gsoultan/talusdb", rev = "f267682765ca263c1622dc224a8ec57fa517dd23" }
-talus-hub = { git = "https://github.com/gsoultan/talusdb", rev = "f267682765ca263c1622dc224a8ec57fa517dd23" }
+# the commit that renamed the crates, until a release after v0.2.2 has it.
+talora = { git = "https://github.com/gsoultan/taloradb", rev = "077e1c161853bb57fa8e40db3b04d1743ca2a209" }
+talora-hub = { git = "https://github.com/gsoultan/taloradb", rev = "077e1c161853bb57fa8e40db3b04d1743ca2a209" }
 
 # Runtime and HTTP.
 kinetio = { version = "0.3", default-features = false, features = ["hyper", "tokio-io"] }

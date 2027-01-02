@@ -1,7 +1,7 @@
-//! The sync listener: TalusDB nodes and hubs connect here and stream their
+//! The sync listener: TaloraDB nodes and hubs connect here and stream their
 //! logs with the engine's own protocol.
 //!
-//! `talus-hub` does the receiving. This module decides, before the hub sees
+//! `talora-hub` does the receiving. This module decides, before the hub sees
 //! a connection, which tenant it belongs to and whether the key may use the
 //! node id it claims. A connection introduces itself once: a second
 //! introduction, which could name another node, ends it.
@@ -18,8 +18,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use talus::ship::proto::{self, ErrorCode, Message};
-use talus::ship::tls::{self, ServerConfig};
+use talora::ship::proto::{self, ErrorCode, Message};
+use talora::ship::tls::{self, ServerConfig};
 
 use crate::config::Scope;
 use crate::http::{Access, App};
@@ -59,7 +59,7 @@ impl SyncServer {
         let thread = {
             let (app, stop, streams) = (Arc::clone(&app), Arc::clone(&stop), Arc::clone(&streams));
             std::thread::Builder::new()
-                .name("talusd-sync".into())
+                .name("talorad-sync".into())
                 .spawn(move || accept(&app, &listener, tls.as_ref(), &stop, &streams))?
         };
         Ok(Self { addr, app, stop, streams, thread })
@@ -113,7 +113,7 @@ fn accept(
             Err(e) => {
                 // Out of file descriptors, for example: wait for some to
                 // free up instead of ending the listener.
-                eprintln!("talusd: sync accept failed: {e}");
+                eprintln!("talorad: sync accept failed: {e}");
                 std::thread::sleep(Duration::from_millis(100));
                 continue;
             }
@@ -124,14 +124,14 @@ fn accept(
         let conn_id = id;
         lock(streams).insert(conn_id, copy);
         let (app, open, tls) = (Arc::clone(app), Arc::clone(streams), tls.cloned());
-        let spawned = std::thread::Builder::new().name("talusd-sync-conn".into()).spawn(move || {
+        let spawned = std::thread::Builder::new().name("talorad-sync-conn".into()).spawn(move || {
             let peer = stream.peer_addr();
             if let Err(e) = serve(&app, stream, tls)
                 && !matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::ConnectionReset)
             {
                 match peer {
-                    Ok(p) => eprintln!("talusd: sync connection from {p} ended: {e}"),
-                    Err(_) => eprintln!("talusd: sync connection ended: {e}"),
+                    Ok(p) => eprintln!("talorad: sync connection from {p} ended: {e}"),
+                    Err(_) => eprintln!("talorad: sync connection ended: {e}"),
                 }
             }
             lock(&open).remove(&conn_id);
@@ -219,7 +219,7 @@ fn read_hello(r: &mut impl Read) -> io::Result<Vec<u8>> {
     r.read_exact(&mut msg)?;
     let len = body_len(&msg);
     if len == 0 || len > MAX_HELLO {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "not a TalusDB sync client"));
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "not a TaloraDB sync client"));
     }
     r.take(len as u64).read_to_end(&mut msg)?;
     Ok(msg)

@@ -1,16 +1,16 @@
-# talusdb-server
+# taloradb-server
 
-`talusd`, the network server for [TalusDB](https://github.com/gsoultan/talusdb).
+`talorad`, the network server for [TaloraDB](https://github.com/gsoultan/taloradb).
 One program collects logs from many machines into one place and answers
 queries over HTTP:
 
-- **TalusDB nodes and hubs** stream their data in over the sync protocol. No
+- **TaloraDB nodes and hubs** stream their data in over the sync protocol. No
   application code changes, and a node resumes where it stopped after an
   outage.
 - **OpenTelemetry** SDKs and Collectors send logs over gRPC or HTTP.
 - **Log shippers and scripts** send JSON lines over HTTP.
-- **People and tools** ask questions in the TalusDB
-  [query language](https://github.com/gsoultan/talusdb#typed-queries).
+- **People and tools** ask questions in the TaloraDB
+  [query language](https://github.com/gsoultan/taloradb#typed-queries).
 
 Data is searchable as soon as the server confirms it. Each tenant is a
 separate database, and every API key belongs to one tenant.
@@ -23,13 +23,13 @@ Needs Rust 1.89 or later and a C compiler.
 
 ```sh
 cargo build --release
-./target/release/talusd key          # prints a new key and its hash; make one per client
-cp talusd.example.toml talusd.toml   # set data_dir, tenants and key hashes
-./target/release/talusd check --config talusd.toml
-./target/release/talusd serve --config talusd.toml
+./target/release/talorad key          # prints a new key and its hash; make one per client
+cp talorad.example.toml talorad.toml   # set data_dir, tenants and key hashes
+./target/release/talorad check --config talorad.toml
+./target/release/talorad serve --config talorad.toml
 ```
 
-[talusd.example.toml](talusd.example.toml) explains the main settings; all of
+[talorad.example.toml](talorad.example.toml) explains the main settings; all of
 them are in [src/config.rs](src/config.rs). SIGTERM or Ctrl-C stops the server
 cleanly. After a crash it replays its log at the next start.
 
@@ -65,7 +65,7 @@ Change these with URL parameters: `time_field`, `message_field`,
 - Bodies may be compressed (`Content-Encoding: gzip` or `zstd`).
 - A bad line is skipped and reported by line number; the others are stored.
 - A `200` means the rows are synced to disk. With
-  `X-Talus-Durability: written` they survive a crash of the server but not a
+  `X-Talora-Durability: written` they survive a crash of the server but not a
   power cut.
 - `429`, `503` and `507` (disk full) mean: send it again later. If a request
   fails part way, or its answer is lost, sending it again stores the rows that
@@ -74,7 +74,7 @@ Change these with URL parameters: `time_field`, `message_field`,
 Any shipper that posts JSON lines works. For Vector:
 
 ```toml
-[sinks.talus]
+[sinks.talora]
 type = "http"
 inputs = ["my_logs"]
 uri = "https://logs.example.com:8443/api/v1/ingest/json"
@@ -82,7 +82,7 @@ framing.method = "newline_delimited"
 encoding.codec = "json"
 compression = "gzip"
 auth.strategy = "bearer"
-auth.token = "${TALUS_KEY}"
+auth.token = "${TALORA_KEY}"
 ```
 
 ## Send OpenTelemetry logs
@@ -92,16 +92,16 @@ Point any OTLP exporter at the same address and add a key with the scope
 
 ```yaml
 exporters:
-  otlp_grpc/talus:   # called `otlp` in older Collectors
+  otlp_grpc/talora:   # called `otlp` in older Collectors
     endpoint: logs.example.com:8443
     headers:
-      authorization: "Bearer ${env:TALUS_KEY}"
+      authorization: "Bearer ${env:TALORA_KEY}"
 
 service:
   pipelines:
     logs:
       receivers: [otlp]
-      exporters: [otlp_grpc/talus]
+      exporters: [otlp_grpc/talora]
 ```
 
 In an application with an OpenTelemetry SDK:
@@ -109,7 +109,7 @@ In an application with an OpenTelemetry SDK:
 ```sh
 export OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=https://logs.example.com:8443/v1/logs
 export OTEL_EXPORTER_OTLP_LOGS_PROTOCOL=http/protobuf
-export OTEL_EXPORTER_OTLP_LOGS_HEADERS="authorization=Bearer%20$TALUS_KEY"
+export OTEL_EXPORTER_OTLP_LOGS_HEADERS="authorization=Bearer%20$TALORA_KEY"
 ```
 
 gRPC and HTTP (`POST /v1/logs`, protobuf or JSON) share one port, and bodies
@@ -155,13 +155,13 @@ The answer is one JSON object per line: rows, or buckets for `count` and
 `truncated` means there was more than `limits.max_rows`. An answer that ends
 with `{"error": …}`, or with neither line, is incomplete.
 
-## Sync TalusDB nodes
+## Sync TaloraDB nodes
 
 Turn on `[sync]` and give each node its own key with the scope `sync` and its
-`node` name. On the node (`talus-hub` comes with TalusDB):
+`node` name. On the node (`talora-hub` comes with TaloraDB):
 
 ```sh
-TALUS_HUB_TOKEN=tk_... talus-hub enable /var/lib/myapp/logs --hub tls://logs.example.com:7070 --node web-7
+TALORA_HUB_TOKEN=tk_... talora-hub enable /var/lib/myapp/logs --hub tls://logs.example.com:7070 --node web-7
 ```
 
 Rows get a `node` field with that name. For a site hub that passes on other
@@ -173,13 +173,13 @@ Sync is encrypted with TLS 1.3 once `[sync]` has `tls_cert` and `tls_key`,
 which may be the same files as for `[http]`. A node checks the certificate
 before it sends its key. If the certificate is your own rather than from a
 public authority, add `--ca cert.pem` on the node;
-[TalusDB's sync guide](https://github.com/gsoultan/talusdb/blob/main/docs/SYNC.md#encryption)
+[TaloraDB's sync guide](https://github.com/gsoultan/taloradb/blob/main/docs/SYNC.md#encryption)
 shows how to make one. Without TLS the server listens only on its own machine,
 unless you set `allow_plaintext = true` for a tunnel such as WireGuard.
 
 **If your nodes sync over `tcp://` today:** add the certificate and restart
-the server, then run `talus-hub enable` with the `tls://` address on each node
-and restart its application. Nodes built with TalusDB 0.1.0 need the newer
+the server, then run `talora-hub enable` with the `tls://` address on each node
+and restart its application. Nodes built with TaloraDB 0.1.0 need the newer
 version first. They keep their data while they cannot connect (1 GiB unless
 changed). Make new sync keys too, because the old ones crossed the network in
 plain text.
@@ -200,7 +200,7 @@ server treats the node as new and it sends again what is still in its log.
 - Network I/O runs on [kinetio](https://github.com/gsoultan/kinetio), one
   thread per core, with hyper for HTTP/1.1 and gRPC, and rustls for TLS.
 - Engine work runs on blocking threads, so a heavy query does not stall the
-  network. Sync uses the `talus-hub` library, one thread per connected node.
+  network. Sync uses the `talora-hub` library, one thread per connected node.
 - Load is bounded everywhere: connections, bytes in flight, writes, queries,
   rows and time. What does not fit is refused with `429`.
 - No `unsafe` code, and the engine's no-panic lints.

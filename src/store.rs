@@ -5,8 +5,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use talus::{Options, RealEnv, Talus};
-use talus_hub::{Hub, HubOptions, NodeState};
+use talora::{Options, RealEnv, Talora};
+use talora_hub::{Hub, HubOptions, NodeState};
 
 use crate::config::Config;
 use crate::{Error, Result};
@@ -37,7 +37,7 @@ pub struct Tenant {
     /// Name.
     pub name: String,
     /// The database.
-    pub db: Arc<Talus>,
+    pub db: Arc<Talora>,
     /// Receives from nodes and marks their rows with the node's id.
     pub nodes: Hub<RealEnv>,
     /// Receives from hubs, whose rows are already marked. Its positions are
@@ -49,8 +49,8 @@ pub struct Tenant {
 
 impl Tenant {
     fn open(dir: &Path, name: &str, opts: Options) -> Result<Self> {
-        let at = |e: talus::Error| Error::new(format!("tenant {name:?} in {}", dir.display()), e);
-        let db = Arc::new(Talus::open_with(RealEnv::new(), &dir.join("db"), opts).map_err(at)?);
+        let at = |e: talora::Error| Error::new(format!("tenant {name:?} in {}", dir.display()), e);
+        let db = Arc::new(Talora::open_with(RealEnv::new(), &dir.join("db"), opts).map_err(at)?);
         let hub = |sub: &str, node_field: Option<String>| {
             // Tokens are checked before a connection reaches the hub.
             let o = HubOptions { node_field, ..HubOptions::new(Vec::new()) };
@@ -79,17 +79,21 @@ pub struct Store {
 impl Store {
     /// Opens (or creates) every tenant in the configuration.
     pub fn open(cfg: &Config) -> Result<Self> {
-        // The engine reads this variable at open and would send every
-        // tenant's data to that hub.
-        if std::env::var_os("TALUS_HUB").is_some() {
-            return Err("TALUS_HUB is set: it would forward every tenant to one hub. Unset it".into());
+        // The engine reads this variable (or its name from before the
+        // rename) at open and would send every tenant's data to that hub.
+        for var in ["TALORA_HUB", "TALUS_HUB"] {
+            if std::env::var_os(var).is_some() {
+                return Err(
+                    format!("{var} is set: it would forward every tenant to one hub. Unset it").into()
+                );
+            }
         }
         let dir = &cfg.data_dir;
         std::fs::create_dir_all(dir).map_err(|e| Error::new(dir.display(), e))?;
         let path = dir.join("LOCK");
         let lock = File::create(&path).map_err(|e| Error::new(path.display(), e))?;
         lock.try_lock()
-            .map_err(|e| Error::new(format!("{} is in use by another talusd", dir.display()), e))?;
+            .map_err(|e| Error::new(format!("{} is in use by another talorad", dir.display()), e))?;
 
         let mut tenants = Vec::with_capacity(cfg.tenants.len());
         for t in &cfg.tenants {

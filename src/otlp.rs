@@ -16,7 +16,7 @@ use std::io;
 
 use serde::ser::{Serialize, SerializeMap, SerializeSeq, Serializer};
 use serde_json::json;
-use talus::{MAX_FIELDS_BYTES, MAX_SOURCE, WriteBatch};
+use talora::{MAX_FIELDS_BYTES, MAX_SOURCE, WriteBatch};
 
 use crate::ingest::{BATCH_BYTES, BATCH_ROWS, Bounds, Failure, MAX_KEY, MAX_STR, level_number};
 use crate::query::level_name;
@@ -89,7 +89,7 @@ pub fn logs(
     format: Format,
     now: u64,
     bounds: Bounds,
-    mut write: impl FnMut(&WriteBatch) -> talus::Result<()>,
+    mut write: impl FnMut(&WriteBatch) -> talora::Result<()>,
 ) -> (Report, Result<(), Failure>) {
     let mut sink = Sink {
         write: &mut write,
@@ -232,7 +232,7 @@ impl<'a> Fields<'a> {
         Ok(())
     }
 
-    fn put(&self, batch: &mut WriteBatch) -> talus::Result<()> {
+    fn put(&self, batch: &mut WriteBatch) -> talora::Result<()> {
         for (k, v) in &self.list {
             match v {
                 Any::Str(s) => batch.field(&**k, &**s)?,
@@ -322,7 +322,7 @@ fn hex_id<const N: usize>(id: Option<[u8; N]>) -> Option<Cow<'static, str>> {
 
 /// Turns records into rows and writes them in batches.
 struct Sink<'w, 'a> {
-    write: &'w mut dyn FnMut(&WriteBatch) -> talus::Result<()>,
+    write: &'w mut dyn FnMut(&WriteBatch) -> talora::Result<()>,
     batch: WriteBatch,
     report: Report,
     /// Reused for each record.
@@ -408,7 +408,7 @@ impl<'a> Sink<'_, 'a> {
         if self.stored > self.bounds.body {
             return Err(Failure::TooLarge);
         }
-        let mut push = || -> talus::Result<()> {
+        let mut push = || -> talora::Result<()> {
             self.batch.push(ts, resource.source.as_bytes(), severity, message.as_bytes())?;
             // The last value of a name counts, so a record's own attributes
             // win over those it shares.

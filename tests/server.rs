@@ -1,5 +1,5 @@
 #![allow(missing_docs, clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
-//! End to end: a real server, real sockets and real TalusDB nodes.
+//! End to end: a real server, real sockets and real TaloraDB nodes.
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -9,12 +9,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use talus::ship::proto::{self, ErrorCode, Message};
-use talus::ship::{Shipper, TcpShipper};
-use talus::sync::SyncConfig;
-use talus::{Lsn, Talus, WriteBatch};
-use talusd::config::{Config, new_key};
-use talusd::server::Server;
+use talora::ship::proto::{self, ErrorCode, Message};
+use talora::ship::{Shipper, TcpShipper};
+use talora::sync::SyncConfig;
+use talora::{Lsn, Talora, WriteBatch};
+use talorad::config::{Config, new_key};
+use talorad::server::Server;
 
 const T0: u64 = 1_766_000_000_000_000_000;
 
@@ -24,7 +24,7 @@ impl Dir {
     fn new(name: &str) -> Self {
         static N: AtomicU64 = AtomicU64::new(0);
         let n = N.fetch_add(1, Ordering::Relaxed);
-        let d = std::env::temp_dir().join(format!("talusd-{name}-{}-{n}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("talorad-{name}-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         Self(d)
@@ -232,8 +232,8 @@ fn keys_limit_what_a_client_can_do() {
     assert_eq!(query(&s, t.key("a-read"), "*").lines().len(), 2);
 
     let m = http(&s, "GET", "/metrics", t.key("metrics"), "", b"").body;
-    assert!(m.contains("talusd_ingest_rows_total{tenant=\"a\"} 1\n"), "{m}");
-    assert!(m.contains("talusd_ingest_rows_total{tenant=\"b\"} 0\n"));
+    assert!(m.contains("talorad_ingest_rows_total{tenant=\"a\"} 1\n"), "{m}");
+    assert!(m.contains("talorad_ingest_rows_total{tenant=\"b\"} 0\n"));
     assert_eq!(http(&s, "GET", "/healthz", "", "", b"").status, 200);
     assert_eq!(http(&s, "GET", "/nope", "", "", b"").status, 404);
     assert_eq!(http(&s, "GET", "/api/v1/query", t.key("a-read"), "", b"").status, 405);
@@ -253,7 +253,7 @@ fn bad_requests_are_refused_and_explained() {
     let w = t.key("a-write");
     assert_eq!(http(&s, "POST", path, w, "Content-Encoding: br\r\n", b"x").status, 415);
     assert_eq!(http(&s, "POST", path, w, "Content-Encoding: gzip\r\n", b"not gzip").status, 400);
-    assert_eq!(http(&s, "POST", path, w, "X-Talus-Durability: maybe\r\n", b"{}").status, 400);
+    assert_eq!(http(&s, "POST", path, w, "X-Talora-Durability: maybe\r\n", b"{}").status, 400);
     assert_eq!(http(&s, "POST", "/api/v1/ingest/json?sorce=x", w, "", b"{}").status, 400);
 
     // Compressed bodies, and a small one that unpacks to too much.
@@ -288,7 +288,7 @@ fn a_second_server_cannot_open_the_same_folder() {
 }
 
 /// Writes `n` rows, numbered from `from`, to a node's database.
-fn write_rows(db: &Talus, from: u64, n: u64) {
+fn write_rows(db: &Talora, from: u64, n: u64) {
     let mut b = WriteBatch::new();
     for i in from..from + n {
         b.push(T0 + i, b"app", 3, format!("row {i}").as_bytes()).unwrap();
@@ -310,7 +310,7 @@ fn enable(dir: &Path, addr: SocketAddr, ca: Option<&Path>, key: &str, node: &str
     c.ca = ca.map(Path::to_owned);
     c.node = Some(node.into());
     c.poll = Duration::from_millis(20);
-    talus::sync::enable(dir, &c).unwrap();
+    talora::sync::enable(dir, &c).unwrap();
 }
 
 #[test]
@@ -337,13 +337,13 @@ fn sync_and_resume(tls: bool) {
     let node_dir = t.dir.0.join("node");
     std::fs::create_dir_all(&node_dir).unwrap();
     enable(&node_dir, addr, ca, t.key("web-1"), "web-1");
-    let node = Talus::open(&node_dir).unwrap();
+    let node = Talora::open(&node_dir).unwrap();
 
     // A site hub's database: rows in it already carry node names.
     let site_dir = t.dir.0.join("site");
     std::fs::create_dir_all(&site_dir).unwrap();
     enable(&site_dir, addr, ca, t.key("site"), "site");
-    let site = Talus::open(&site_dir).unwrap();
+    let site = Talora::open(&site_dir).unwrap();
     let mut b = WriteBatch::new();
     b.push(T0, b"device", 3, b"from the edge").unwrap();
     b.field("node", "edge-9").unwrap();
