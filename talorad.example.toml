@@ -1,21 +1,21 @@
-# talusd configuration. Check a file with: talusd check --config FILE
+# talorad configuration. Check a file with: talorad check --config FILE
 
-data_dir = "/var/lib/talusd"
+data_dir = "/var/lib/talorad"
 
 [http]
 # A public address needs tls_cert and tls_key, or allow_plaintext = true
 # when a TLS proxy or a private tunnel is in front.
 listen = "127.0.0.1:8443"
-# tls_cert = "/etc/talusd/cert.pem"
-# tls_key = "/etc/talusd/key.pem"
+# tls_cert = "/etc/talorad/cert.pem"
+# tls_key = "/etc/talorad/key.pem"
 
-# Receives data from TalusDB nodes and hubs. Leave out to turn it off.
+# Receives data from TaloraDB nodes and hubs. Leave out to turn it off.
 # A public address needs tls_cert and tls_key (the same files as above are
 # fine), or allow_plaintext = true inside a private tunnel (WireGuard).
 [sync]
 listen = "127.0.0.1:7070"
-# tls_cert = "/etc/talusd/cert.pem"
-# tls_key = "/etc/talusd/key.pem"
+# tls_cert = "/etc/talorad/cert.pem"
+# tls_key = "/etc/talorad/key.pem"
 
 [storage]
 # In-memory buffer size. A tenant can use up to three per shard, and has one
@@ -27,7 +27,7 @@ name = "acme"
 retention = "30d"
 # max_disk_bytes = 500_000_000_000
 
-# Make each key with `talusd key`. This file holds only the hash.
+# Make each key with `talorad key`. This file holds only the hash.
 
 # A log shipper, or an OpenTelemetry Collector or SDK.
 [[key]]
@@ -43,7 +43,7 @@ hash = "sha256:2222222222222222222222222222222222222222222222222222222222222222"
 tenant = "acme"
 scopes = ["read"]
 
-# One TalusDB node. The key works only for this node id.
+# One TaloraDB node. The key works only for this node id.
 [[key]]
 name = "web-7"
 hash = "sha256:3333333333333333333333333333333333333333333333333333333333333333"

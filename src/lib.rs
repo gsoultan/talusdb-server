@@ -1,5 +1,5 @@
-//! talusd, the TalusDB server: one process that receives logs from log
-//! shippers over HTTP and OpenTelemetry, and from TalusDB nodes and hubs over the sync
+//! talorad, the TaloraDB server: one process that receives logs from log
+//! shippers over HTTP and OpenTelemetry, and from TaloraDB nodes and hubs over the sync
 //! protocol, and answers typed queries over HTTP.
 //!
 //! Network I/O runs on kinetio cores. Everything that touches the engine

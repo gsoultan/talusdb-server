@@ -7,18 +7,18 @@ const BOUNDS: Bounds = Bounds { line: 10_000, body: 1 << 20 };
 fn run(body: &[u8], format: Format, bounds: Bounds) -> (Report, Vec<String>, Result<(), Failure>) {
     static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("talusd-otlp-{}-{n}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("talorad-otlp-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    let db = talus::Talus::open(&dir).unwrap();
+    let db = talora::Talora::open(&dir).unwrap();
     let (r, res) = logs(body, format, 7, bounds, |b| db.write(b));
     let mut rows = Vec::new();
-    db.scan(&talus::Query::all(), &mut db.scanner(), |row| {
+    db.scan(&talora::Query::all(), &mut db.scanner(), |row| {
         let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
         let mut f: Vec<String> = row
             .fields
             .iter()
             .map(|(k, v)| match v {
-                talus::Value::Str(s) => format!("{}={:?}", text(k), text(s)),
+                talora::Value::Str(s) => format!("{}={:?}", text(k), text(s)),
                 v => format!("{}={v:?}", text(k)),
             })
             .collect();

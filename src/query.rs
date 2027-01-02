@@ -16,7 +16,7 @@ use hyper::body::Bytes;
 use kinetio::sync::mpsc;
 use serde::Serialize;
 use serde_json::json;
-use talus::{Bucket, Key, Row, Talus, TextQuery, Value};
+use talora::{Bucket, Key, Row, Talora, TextQuery, Value};
 
 use crate::timefmt;
 
@@ -35,7 +35,7 @@ pub enum Message {
     /// The final lines.
     Last(Bytes),
     /// The engine refused the query. Only ever the first message.
-    Refused(talus::Error),
+    Refused(talora::Error),
 }
 
 /// A query to run.
@@ -119,7 +119,7 @@ impl Output {
 }
 
 /// Runs `job` on the calling thread, sending the answer to `tx`.
-pub fn run(db: &Talus, mut job: Job, tx: mpsc::Sender<Message>) {
+pub fn run(db: &Talora, mut job: Job, tx: mpsc::Sender<Message>) {
     let started = Instant::now();
     let mut out = Output {
         tx,

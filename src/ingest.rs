@@ -10,7 +10,7 @@ use std::io::{self, BufRead, Read};
 
 use serde::Serialize;
 use serde_json::Value as Json;
-use talus::{MAX_FIELDS_BYTES, MAX_SOURCE, Value, WriteBatch};
+use talora::{MAX_FIELDS_BYTES, MAX_SOURCE, Value, WriteBatch};
 
 use crate::timefmt;
 
@@ -105,7 +105,7 @@ pub enum Failure {
     /// There is no memory free for the body now.
     Busy,
     /// The engine refused a write.
-    Store(talus::Error),
+    Store(talora::Error),
 }
 
 /// Size limits for one request.
@@ -124,7 +124,7 @@ pub fn json_lines(
     map: &Mapping,
     now: u64,
     bounds: Bounds,
-    mut write: impl FnMut(&WriteBatch) -> talus::Result<()>,
+    mut write: impl FnMut(&WriteBatch) -> talora::Result<()>,
 ) -> (Report, Result<(), Failure>) {
     let mut report = Report::default();
     let mut batch = WriteBatch::new();
@@ -253,7 +253,7 @@ fn add_row(
         return Err(format!("field {k:?} is longer than {MAX_STR} bytes"));
     }
 
-    let mut add = || -> talus::Result<()> {
+    let mut add = || -> talora::Result<()> {
         batch.push(ts, source.as_bytes(), severity, message.as_bytes())?;
         for (k, v) in fields.iter() {
             match v {
@@ -348,15 +348,15 @@ mod tests {
     /// rows as text.
     fn run(input: &str, map: &Mapping, bounds: Bounds) -> (Report, Vec<String>, bool) {
         let dir = std::env::temp_dir().join(format!(
-            "talusd-ingest-{}-{:?}",
+            "talorad-ingest-{}-{:?}",
             std::process::id(),
             std::thread::current().id()
         ));
         let _ = std::fs::remove_dir_all(&dir);
-        let db = talus::Talus::open(&dir).unwrap();
+        let db = talora::Talora::open(&dir).unwrap();
         let (r, res) = json_lines(input.as_bytes(), map, 7, bounds, |b| db.write(b));
         let mut rows = Vec::new();
-        db.scan(&talus::Query::all(), &mut db.scanner(), |row| {
+        db.scan(&talora::Query::all(), &mut db.scanner(), |row| {
             let mut f: Vec<String> = row
                 .fields
                 .iter()

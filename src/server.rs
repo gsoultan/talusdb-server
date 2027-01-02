@@ -16,7 +16,7 @@ use kinetio::compat::HyperExecutor;
 use kinetio::io::PollStream;
 use kinetio::net::{TcpListener, TcpStream};
 use kinetio::sync::{CancellationToken, mpsc};
-use talus::ship::tls::server_config;
+use talora::ship::tls::server_config;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_rustls::TlsAcceptor;
 use tokio_rustls::rustls::ServerConfig;
@@ -111,7 +111,7 @@ impl Server {
         }
         let shared = Arc::clone(&app);
         let thread = std::thread::Builder::new()
-            .name("talusd-http".into())
+            .name("talorad-http".into())
             .spawn(move || {
                 // Not pinned: the engine's threads share these CPUs.
                 let rt = kinetio::Builder::new().workers(cores).pin_cores(false);
@@ -196,7 +196,7 @@ async fn run_core(
                 Err(e) => {
                     // Out of file descriptors, for example: wait for some to
                     // free up instead of spinning.
-                    eprintln!("talusd: accept failed: {e}");
+                    eprintln!("talorad: accept failed: {e}");
                     kinetio::time::sleep(Duration::from_millis(100)).await;
                     continue;
                 }

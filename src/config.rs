@@ -19,7 +19,7 @@ pub struct Config {
     /// The HTTP listener (ingest and queries).
     #[serde(default)]
     pub http: Http,
-    /// The sync listener for TalusDB nodes and hubs. Off if absent.
+    /// The sync listener for TaloraDB nodes and hubs. Off if absent.
     pub sync: Option<Sync>,
     /// Engine settings, the same for every tenant.
     #[serde(default)]
@@ -173,7 +173,7 @@ pub enum Scope {
     Write,
     /// Run queries.
     Read,
-    /// Connect as a TalusDB node or hub.
+    /// Connect as a TaloraDB node or hub.
     Sync,
     /// Read `/metrics`, which covers every tenant.
     Metrics,
@@ -185,7 +185,7 @@ pub enum Scope {
 pub struct Key {
     /// Name for people.
     pub name: String,
-    /// `sha256:` and 64 hex digits, as `talusd key` prints it.
+    /// `sha256:` and 64 hex digits, as `talorad key` prints it.
     pub hash: String,
     /// The tenant it belongs to. Only a pure `metrics` key has none.
     pub tenant: Option<String>,
@@ -405,7 +405,7 @@ mod tests {
 
     #[test]
     fn example_file_is_valid() {
-        Config::parse(include_str!("../talusd.example.toml")).unwrap();
+        Config::parse(include_str!("../talorad.example.toml")).unwrap();
     }
 
     #[test]
